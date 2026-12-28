@@ -19,6 +19,10 @@ class Settings(BaseSettings):
 
     connector_encryption_key: str = ""
 
+    # Lightweight background sync scheduler (30–60s poll window)
+    sync_scheduler_enabled: bool = True
+    sync_poll_interval_sec: int = 45
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

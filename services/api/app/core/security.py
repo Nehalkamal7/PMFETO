@@ -96,6 +96,41 @@ async def get_current_user(
     return verify_supabase_token(credentials.credentials, settings)
 
 
+async def require_super_admin(
+    user: AuthenticatedUser = Depends(get_current_user),
+    settings: Settings = Depends(get_settings),
+) -> AuthenticatedUser:
+    """
+    Strictly enforce super_admin access by verifying the caller's profile row
+    in Supabase (never trusts client-supplied JWT user_metadata).
+    """
+    from app.core.supabase import SupabaseRestClient
+
+    sb = SupabaseRestClient(settings, access_token=user.access_token)
+    rows = await sb.request(
+        "GET",
+        "profiles",
+        params={"select": "id,role,status", "id": f"eq.{user.id}", "limit": "1"},
+    )
+    if not rows:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super admin privileges required.",
+        )
+    profile = rows[0]
+    if profile.get("status") == "suspended":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is suspended.",
+        )
+    if profile.get("role") != "super_admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Super admin privileges required.",
+        )
+    return user
+
+
 def _get_fernet(encryption_key: str) -> Fernet:
     if not encryption_key:
         raise HTTPException(

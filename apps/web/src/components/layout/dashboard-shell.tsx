@@ -13,6 +13,7 @@ import {
   Plug,
   Plus,
   Settings,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
@@ -20,6 +21,7 @@ import { useI18n } from '@/components/providers/i18n-provider';
 import { BrandMark } from '@/components/ui/brand-mark';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { LanguageSwitcher } from '@/components/ui/language-switcher';
+import { DesktopUpdateBanner } from '@/components/ui/desktop-update-banner';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 
@@ -111,9 +113,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
   const navItems = [
     { href: '/dashboard', label: t.nav.overview, icon: LayoutDashboard, exact: true },
-    { href: '/dashboard/projects', label: t.nav.projects, icon: FolderKanban, exact: false },
+    { href: '/dashboard/projects', label: t.nav.projects, icon: FolderKanban, exact: false, altPrefix: '/projects' },
     { href: '/dashboard/tasks', label: t.nav.tasks, icon: CheckSquare, exact: false },
-    { href: '/dashboard/connectors', label: t.nav.connectors, icon: Plug, exact: false },
+    { href: '/integrations', label: t.nav.integrations, icon: Plug, exact: false, altPrefix: '/dashboard/connectors' },
+    ...(profile?.role === 'super_admin'
+      ? [{ href: '/admin', label: t.nav.admin, icon: ShieldCheck, exact: false }]
+      : []),
     { href: '/dashboard/settings', label: t.nav.settings, icon: Settings, exact: false },
   ];
 
@@ -180,7 +185,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           const Icon = item.icon;
           const active = item.exact
             ? normalizedPath === item.href
-            : normalizedPath.startsWith(item.href);
+            : normalizedPath.startsWith(item.href) ||
+              (item.altPrefix ? normalizedPath.startsWith(item.altPrefix) : false);
           return (
             <Link
               key={item.href}
@@ -276,6 +282,8 @@ export function DashboardShell({ children }: { children: ReactNode }) {
             <ThemeToggle />
           </div>
         </header>
+
+        <DesktopUpdateBanner />
 
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">{children}</main>
       </div>

@@ -13,6 +13,7 @@ export interface Profile {
   full_name: string;
   email: string;
   role: UserRole;
+  status?: 'active' | 'suspended';
   preferred_lang: Lang;
   avatar_url: string | null;
   created_at: string;
@@ -95,6 +96,12 @@ export interface AppSettings {
   feature_flags: Record<string, boolean>;
   enabled_connectors: string[];
   active_ai_provider: string;
+  active_ai_model?: string;
+  connector_defaults?: {
+    default_sync_interval_sec?: number;
+    max_requests_per_min?: number;
+    max_retries?: number;
+  };
   latest_desktop_version: string;
   download_url: string;
   maintenance_mode: boolean;

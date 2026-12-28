@@ -105,6 +105,21 @@ class ConnectorCreate(BaseModel):
     sync_interval_sec: int = Field(default=900, ge=60, le=86400)
 
 
+class ConnectorUpdate(BaseModel):
+    status: ConnectorStatus | None = None
+    config: dict[str, Any] | None = None
+    sync_interval_sec: int | None = Field(default=None, ge=60, le=86400)
+
+
+class ConnectorTestRequest(BaseModel):
+    provider: str = Field(min_length=2, max_length=60)
+    config: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConnectorSyncRequest(BaseModel):
+    project_id: UUID | None = None
+
+
 class ConnectorOut(BaseModel):
     id: UUID
     org_id: UUID
@@ -117,6 +132,22 @@ class ConnectorOut(BaseModel):
     last_error: str | None = None
     created_at: datetime
     updated_at: datetime
+
+
+class ConnectorProviderOut(BaseModel):
+    provider: str
+    display_name: str
+    description: str
+    supports_pull: bool
+    supports_webhook: bool
+    supports_file_upload: bool
+    required_config_fields: list[str]
+
+
+class WebhookPreviewRequest(BaseModel):
+    payload: dict[str, Any]
+    headers: dict[str, str] = Field(default_factory=dict)
+    config: dict[str, Any] = Field(default_factory=dict)
 
 
 class SyncLogOut(BaseModel):
@@ -133,6 +164,8 @@ class AppSettingsUpdate(BaseModel):
     feature_flags: dict[str, Any] | None = None
     enabled_connectors: list[str] | None = None
     active_ai_provider: str | None = None
+    active_ai_model: str | None = None
+    connector_defaults: dict[str, Any] | None = None
     latest_desktop_version: str | None = None
     download_url: str | None = None
     maintenance_mode: bool | None = None
@@ -143,7 +176,26 @@ class AppSettingsOut(BaseModel):
     feature_flags: dict[str, Any]
     enabled_connectors: list[str]
     active_ai_provider: str
+    active_ai_model: str = ""
+    connector_defaults: dict[str, Any] = Field(default_factory=dict)
     latest_desktop_version: str
     download_url: str
     maintenance_mode: bool
+    updated_at: datetime
+
+
+class AdminUserUpdate(BaseModel):
+    role: UserRole | None = None
+    status: Literal["active", "suspended"] | None = None
+
+
+class AdminUserOut(BaseModel):
+    id: UUID
+    full_name: str
+    email: str
+    role: UserRole
+    status: str = "active"
+    preferred_lang: str = "en"
+    workspace_count: int = 0
+    created_at: datetime
     updated_at: datetime
