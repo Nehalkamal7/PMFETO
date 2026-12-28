@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.routers import (
     admin,
+    briefing,
     connectors,
     health,
     projects,
@@ -65,4 +66,5 @@ app.include_router(tasks.router)
 app.include_router(connectors.router)
 app.include_router(webhooks.router)
 app.include_router(admin.router)
+app.include_router(briefing.router)
 app.include_router(app_settings_router.router)

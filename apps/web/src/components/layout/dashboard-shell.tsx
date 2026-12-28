@@ -14,9 +14,11 @@ import {
   Plus,
   Settings,
   ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
+import { useBriefing } from '@/components/providers/briefing-provider';
 import { useI18n } from '@/components/providers/i18n-provider';
 import { BrandMark } from '@/components/ui/brand-mark';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
@@ -41,6 +43,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     setActiveOrgId,
     signOut,
   } = useAuth();
+  const { briefingEnabled, overdueThreadCount } = useBriefing();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [realtimeState, setRealtimeState] = useState<RealtimeState>('offline');
@@ -113,13 +116,25 @@ export function DashboardShell({ children }: { children: ReactNode }) {
 
   const navItems = [
     { href: '/dashboard', label: t.nav.overview, icon: LayoutDashboard, exact: true },
+    // Strictly opt-in: hide /today completely when Daily Briefing is disabled
+    ...(briefingEnabled
+      ? [
+          {
+            href: '/today',
+            label: t.nav.today,
+            icon: Sparkles,
+            exact: false,
+            badge: overdueThreadCount > 0 ? overdueThreadCount : undefined,
+          },
+        ]
+      : []),
     { href: '/dashboard/projects', label: t.nav.projects, icon: FolderKanban, exact: false, altPrefix: '/projects' },
     { href: '/dashboard/tasks', label: t.nav.tasks, icon: CheckSquare, exact: false },
     { href: '/integrations', label: t.nav.integrations, icon: Plug, exact: false, altPrefix: '/dashboard/connectors' },
     ...(profile?.role === 'super_admin'
       ? [{ href: '/admin', label: t.nav.admin, icon: ShieldCheck, exact: false }]
       : []),
-    { href: '/dashboard/settings', label: t.nav.settings, icon: Settings, exact: false },
+    { href: '/settings', label: t.nav.settings, icon: Settings, exact: false, altPrefix: '/dashboard/settings' },
   ];
 
   const normalizedPath = pathname.replace(/\/+$/, '') || '/';
@@ -200,7 +215,12 @@ export function DashboardShell({ children }: { children: ReactNode }) {
               )}
             >
               <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate flex-1">{item.label}</span>
+              {'badge' in item && item.badge ? (
+                <span className="rounded-full border border-line bg-surface-subtle px-1.5 py-0.5 font-mono text-[10px] text-ink">
+                  {item.badge}
+                </span>
+              ) : null}
             </Link>
           );
         })}

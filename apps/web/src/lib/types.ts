@@ -107,3 +107,47 @@ export interface AppSettings {
   maintenance_mode: boolean;
   updated_at: string;
 }
+
+export interface BriefingSettings {
+  id?: string;
+  org_id: string;
+  user_id: string;
+  is_enabled: boolean;
+  ai_provider: 'gemini_studio' | 'groq' | 'ollama';
+  model_name: string;
+  has_api_key: boolean;
+  key_last4: string;
+  is_key_valid: boolean;
+  timezone: string;
+  work_days: number[];
+  work_start_time: string;
+  work_end_time: string;
+  reply_sla_minutes: number;
+  updated_at?: string;
+}
+
+export interface DailyReport {
+  id: string;
+  org_id: string;
+  user_id: string;
+  report_date: string;
+  source_type: 'ai' | 'manual' | 'local_draft';
+  original_text: string;
+  edited_text: string;
+  coverage_note: string;
+  generated_at: string;
+  updated_at: string;
+}
+
+export interface ActiveThread {
+  thread_key: string;
+  thread_name: string;
+  source_platform: string;
+  message_count: number;
+  latest_title: string;
+  latest_sender: string | null;
+  latest_at: string | null;
+  awaiting_reply: boolean;
+  is_sla_overdue: boolean;
+  overdue_minutes: number;
+}
