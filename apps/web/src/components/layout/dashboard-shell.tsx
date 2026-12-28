@@ -39,8 +39,11 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     organizations,
     activeOrg,
     loading,
+    workspacesLoaded,
+    workspaceError,
     configured,
     setActiveOrgId,
+    refreshWorkspaces,
     signOut,
   } = useAuth();
   const { briefingEnabled, overdueThreadCount } = useBriefing();
@@ -48,9 +51,9 @@ export function DashboardShell({ children }: { children: ReactNode }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [realtimeState, setRealtimeState] = useState<RealtimeState>('offline');
 
-  // Guard protected dashboard routes
+  // Guard protected dashboard routes (wait for workspacesLoaded and never bounce on fetch error)
   useEffect(() => {
-    if (loading) return;
+    if (loading || !workspacesLoaded) return;
     if (!configured) {
       router.replace('/login');
       return;
@@ -59,10 +62,10 @@ export function DashboardShell({ children }: { children: ReactNode }) {
       router.replace('/login');
       return;
     }
-    if (organizations.length === 0) {
+    if (organizations.length === 0 && !workspaceError) {
       router.replace('/onboarding');
     }
-  }, [configured, loading, organizations.length, router, user]);
+  }, [configured, loading, organizations.length, router, user, workspaceError, workspacesLoaded]);
 
   // Monitor Supabase Realtime channel health for the active workspace
   useEffect(() => {
@@ -103,7 +106,34 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     router.replace('/login');
   }
 
-  if (loading || !user || !activeOrg) {
+  if (workspaceError && organizations.length === 0) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-surface p-6 text-ink">
+        <div className="pm-card w-full max-w-md space-y-4 p-6 text-center">
+          <p className="text-sm font-semibold">Failed to load workspaces</p>
+          <p className="text-xs text-ink-muted break-words">{workspaceError}</p>
+          <div className="flex justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => refreshWorkspaces()}
+              className="pm-btn-primary h-8 px-4 text-xs"
+            >
+              {t.common.retry}
+            </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              className="pm-btn-secondary h-8 px-4 text-xs"
+            >
+              {t.common.signOut}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (loading || !workspacesLoaded || !user || !activeOrg) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-surface text-ink-muted">
         <div className="flex items-center gap-2.5 text-sm">

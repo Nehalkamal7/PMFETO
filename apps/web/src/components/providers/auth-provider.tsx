@@ -23,8 +23,11 @@ interface AuthContextValue {
   organizations: Organization[];
   activeOrg: Organization | null;
   loading: boolean;
+  workspacesLoaded: boolean;
+  workspaceError: string | null;
   configured: boolean;
   setActiveOrgId: (orgId: string) => void;
+  registerOrganization: (org: Organization) => void;
   refreshWorkspaces: () => Promise<Organization[]>;
   refreshProfile: () => Promise<void>;
   updatePreferredLang: (lang: Lang) => Promise<void>;
@@ -41,6 +44,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [activeOrgId, setActiveOrgIdState] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
+  const [workspacesLoaded, setWorkspacesLoaded] = useState<boolean>(!isSupabaseConfigured);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   const loadProfile = useCallback(
     async (userId: string) => {
@@ -69,12 +74,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .select('*')
       .order('created_at', { ascending: true });
 
-    if (error || !data) {
+    if (error) {
+      const details = [error.message, error.hint, error.code ? `(${error.code})` : '']
+        .filter(Boolean)
+        .join(' ');
+      console.error('[pmfetoai] Failed to load organizations:', error);
+      setWorkspaceError(details || 'Failed to load workspaces from Supabase.');
+      setWorkspacesLoaded(true);
       return [];
     }
 
-    const orgs = data as Organization[];
+    const orgs = (data ?? []) as Organization[];
+    setWorkspaceError(null);
     setOrganizations(orgs);
+    setWorkspacesLoaded(true);
     setActiveOrgIdState((current) => {
       let preferred = current;
       if (!preferred) {
@@ -92,9 +105,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return orgs;
   }, []);
 
+  const registerOrganization = useCallback((org: Organization) => {
+    setWorkspaceError(null);
+    setWorkspacesLoaded(true);
+    setOrganizations((prev) => {
+      const exists = prev.some((item) => item.id === org.id);
+      return exists ? prev.map((item) => (item.id === org.id ? org : item)) : [...prev, org];
+    });
+    setActiveOrgIdState(org.id);
+    try {
+      window.localStorage.setItem(ACTIVE_ORG_STORAGE_KEY, org.id);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
   useEffect(() => {
     if (!isSupabaseConfigured) {
       setLoading(false);
+      setWorkspacesLoaded(true);
       return;
     }
 
@@ -113,6 +142,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (initialSession?.user) {
           await Promise.all([loadProfile(initialSession.user.id), loadOrganizations()]);
+        } else {
+          setWorkspacesLoaded(true);
         }
       } finally {
         if (mounted) setLoading(false);
@@ -123,17 +154,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, nextSession) => {
+    } = supabase.auth.onAuthStateChange(async (event, nextSession) => {
       if (!mounted) return;
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
 
-      if (nextSession?.user) {
-        await Promise.all([loadProfile(nextSession.user.id), loadOrganizations()]);
-      } else {
+      if (event === 'SIGNED_OUT' || !nextSession?.user) {
         setProfile(null);
         setOrganizations([]);
         setActiveOrgIdState(null);
+        setWorkspaceError(null);
+        setWorkspacesLoaded(true);
+      } else if (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'INITIAL_SESSION') {
+        await Promise.all([loadProfile(nextSession.user.id), loadOrganizations()]);
       }
       setLoading(false);
     });
@@ -154,9 +187,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshWorkspaces = useCallback(async () => {
-    if (!isSupabaseConfigured || !user) return [];
+    if (!isSupabaseConfigured) return [];
+    const supabase = getSupabaseClient();
+    const {
+      data: { session: currentSession },
+    } = await supabase.auth.getSession();
+    if (!currentSession?.user) return [];
     return loadOrganizations();
-  }, [loadOrganizations, user]);
+  }, [loadOrganizations]);
 
   const refreshProfile = useCallback(async () => {
     if (!isSupabaseConfigured || !user) return;
@@ -194,6 +232,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setProfile(null);
     setOrganizations([]);
     setActiveOrgIdState(null);
+    setWorkspaceError(null);
+    setWorkspacesLoaded(true);
   }, []);
 
   const activeOrg = useMemo(() => {
@@ -209,8 +249,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       organizations,
       activeOrg,
       loading,
+      workspacesLoaded,
+      workspaceError,
       configured: isSupabaseConfigured,
       setActiveOrgId,
+      registerOrganization,
       refreshWorkspaces,
       refreshProfile,
       updatePreferredLang,
@@ -223,7 +266,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       organizations,
       activeOrg,
       loading,
+      workspacesLoaded,
+      workspaceError,
       setActiveOrgId,
+      registerOrganization,
       refreshWorkspaces,
       refreshProfile,
       updatePreferredLang,

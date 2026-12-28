@@ -11,6 +11,11 @@ import { getSupabaseClient } from '@/lib/supabase/client';
 import { slugifyWorkspace } from '@/lib/utils';
 import type { Organization } from '@/lib/types';
 
+function formatSupabaseError(err: { message?: string; details?: string | null; hint?: string | null; code?: string }): string {
+  const parts = [err.message, err.details, err.hint, err.code ? `[${err.code}]` : ''].filter(Boolean);
+  return parts.join(' — ') || 'Unexpected Supabase error.';
+}
+
 export default function OnboardingPage() {
   const router = useRouter();
   const { t } = useI18n();
@@ -18,8 +23,8 @@ export default function OnboardingPage() {
     user,
     configured,
     loading: authLoading,
+    registerOrganization,
     refreshWorkspaces,
-    setActiveOrgId,
     signOut,
   } = useAuth();
 
@@ -47,21 +52,34 @@ export default function OnboardingPage() {
     e.preventDefault();
     setError(null);
 
-    if (!configured || !user) {
+    if (!configured) {
       setError(t.auth.errors.notConfigured);
       return;
     }
 
     const cleanName = workspaceName.trim();
     if (cleanName.length < 2) {
-      setError(t.onboarding.error);
+      setError('Workspace name must be at least 2 characters.');
       return;
     }
 
     setSubmitting(true);
     try {
       const supabase = getSupabaseClient();
-      const { data: orgData, error: rpcError } = await supabase.rpc(
+      const {
+        data: { session: liveSession },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+
+      if (sessionError || !liveSession?.user) {
+        setError(sessionError ? formatSupabaseError(sessionError) : 'Your session expired. Please sign in again.');
+        return;
+      }
+
+      const activeUserId = liveSession.user.id;
+
+      // 1. Atomic workspace + owner membership creation via RPC
+      const { data: rpcData, error: rpcError } = await supabase.rpc(
         'create_organization_with_owner',
         {
           p_name: cleanName,
@@ -69,28 +87,48 @@ export default function OnboardingPage() {
         }
       );
 
-      if (rpcError || !orgData) {
-        setError(rpcError?.message || t.onboarding.error);
+      if (rpcError || !rpcData) {
+        console.error('[pmfetoai] create_organization_with_owner failed:', rpcError);
+        const message = rpcError
+          ? formatSupabaseError(rpcError)
+          : t.onboarding.error;
+        setError(message);
         return;
       }
 
-      const createdOrg = orgData as Organization;
+      const createdOrg = (Array.isArray(rpcData) ? rpcData[0] : rpcData) as Organization | undefined;
+      if (!createdOrg?.id) {
+        setError('Workspace was returned in an unexpected format. Please check Supabase SQL migrations.');
+        return;
+      }
 
+      // 2. Immediately commit the new org into AuthContext so DashboardShell
+      //    never bounces back to /onboarding due to stale React state.
+      registerOrganization(createdOrg);
+
+      // 3. Optionally create the starter project (surface real errors instead of swallowing)
       const projectName = firstProject.trim();
       if (projectName.length > 0) {
-        await supabase.from('projects').insert({
+        const { error: projectError } = await supabase.from('projects').insert({
           org_id: createdOrg.id,
           name: projectName,
           description: '',
-          created_by: user.id,
+          created_by: activeUserId,
         });
+        if (projectError) {
+          console.error('[pmfetoai] starter project insert failed:', projectError);
+          setError(`Workspace created, but starter project failed: ${formatSupabaseError(projectError)}`);
+          return;
+        }
       }
 
+      // 4. Sync workspace list from DB (registerOrganization already guaranteed non-empty state)
       await refreshWorkspaces();
-      setActiveOrgId(createdOrg.id);
+      registerOrganization(createdOrg);
       router.replace('/dashboard');
-    } catch {
-      setError(t.onboarding.error);
+    } catch (err) {
+      console.error('[pmfetoai] onboarding error:', err);
+      setError(err instanceof Error ? err.message : t.onboarding.error);
     } finally {
       setSubmitting(false);
     }
@@ -113,7 +151,7 @@ export default function OnboardingPage() {
           </h1>
           <p className="mt-1.5 text-sm text-ink-muted">{t.onboarding.subtitle}</p>
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+          <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
             <div className="space-y-1.5">
               <label htmlFor="workspaceName" className="block text-xs font-medium text-ink-muted">
                 {t.onboarding.workspaceName}
@@ -167,7 +205,7 @@ export default function OnboardingPage() {
             {error && (
               <div
                 role="alert"
-                className="rounded-lg border border-line-strong bg-surface-subtle px-3 py-2 text-xs text-ink"
+                className="rounded-lg border border-line-strong bg-surface-subtle px-3 py-2 text-xs text-ink break-words"
               >
                 {error}
               </div>
