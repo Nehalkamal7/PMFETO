@@ -1,14 +1,31 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
+function cleanEnvValue(value: string | undefined): string {
+  if (!value) return '';
+  let cleaned = value.trim();
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  return cleaned;
+}
 
-export const isSupabaseConfigured = Boolean(
-  supabaseUrl &&
-    supabaseAnonKey &&
-    !supabaseUrl.includes('your-project-ref') &&
-    !supabaseAnonKey.includes('your-supabase-anon-key')
+const supabaseUrl = cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_URL).replace(/\/+$/, '');
+const supabaseAnonKey = cleanEnvValue(
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 );
+
+const hasValidUrl = /^https?:\/\/.+/.test(supabaseUrl) && !supabaseUrl.includes('your-project-ref');
+const hasValidKey =
+  supabaseAnonKey.length > 0 && !supabaseAnonKey.includes('your-supabase-anon-key');
+
+/**
+ * Accepts both legacy Supabase `anon` JWT keys (eyJ...) and newer
+ * publishable keys (sb_publishable_...).
+ */
+export const isSupabaseConfigured = hasValidUrl && hasValidKey;
 
 let cachedClient: SupabaseClient | null = null;
 
@@ -40,7 +57,6 @@ export function getSupabaseClient(): SupabaseClient {
   return cachedClient;
 }
 
-export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000').replace(
-  /\/+$/,
-  ''
-);
+export const API_BASE_URL = cleanEnvValue(
+  process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+).replace(/\/+$/, '');
