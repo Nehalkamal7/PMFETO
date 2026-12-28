@@ -82,6 +82,8 @@ pytest
 
 ## 4. Build the Windows Desktop Installer (`.exe` / `.msi`)
 
+See [docs/DESKTOP_RELEASE.md](docs/DESKTOP_RELEASE.md) for GitHub Releases CI, USB bundle paths, and the hosted vs sidecar architecture recommendation.
+
 Requires Rust (`rustup`), MSVC Build Tools, and WebView2 (included on Windows 10/11):
 
 ```bash
