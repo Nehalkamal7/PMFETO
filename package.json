@@ -1,0 +1,18 @@
+{
+  "name": "pmfetoai",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Free-tier, multi-tenant project management desktop application (Next.js + Tauri + FastAPI + Supabase)",
+  "workspaces": [
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm --workspace @pmfetoai/web run dev",
+    "build": "npm --workspace @pmfetoai/web run build",
+    "lint": "npm --workspace @pmfetoai/web run lint",
+    "typecheck": "npm --workspace @pmfetoai/web run typecheck",
+    "tauri:dev": "npm --workspace @pmfetoai/web run tauri:dev",
+    "tauri:build": "npm --workspace @pmfetoai/web run tauri:build",
+    "api:dev": "uvicorn app.main:app --reload --app-dir services/api --port 8000"
+  }
+}
