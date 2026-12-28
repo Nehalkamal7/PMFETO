@@ -16,6 +16,60 @@ import type { Lang, Organization, Profile } from '@/lib/types';
 
 const ACTIVE_ORG_STORAGE_KEY = 'pmfetoai-active-org';
 
+function serializeSupabaseError(
+  error: unknown,
+  httpStatus?: number,
+  statusText?: string
+): { logPayload: Record<string, unknown>; readable: string } {
+  const errObj = (error && typeof error === 'object' ? error : {}) as Record<string, unknown>;
+  const message =
+    typeof errObj.message === 'string' && errObj.message
+      ? errObj.message
+      : error instanceof Error
+      ? error.message
+      : '';
+  const code = typeof errObj.code === 'string' ? errObj.code : undefined;
+  const details = typeof errObj.details === 'string' ? errObj.details : undefined;
+  const hint = typeof errObj.hint === 'string' ? errObj.hint : undefined;
+  const name = typeof errObj.name === 'string' ? errObj.name : undefined;
+  const status = typeof errObj.status === 'number' ? errObj.status : httpStatus;
+
+  let rawJson = '';
+  try {
+    rawJson = JSON.stringify(error, Object.getOwnPropertyNames(error ?? {}));
+  } catch {
+    rawJson = String(error);
+  }
+
+  const logPayload: Record<string, unknown> = {
+    name,
+    message,
+    code,
+    details,
+    hint,
+    status,
+    statusText: statusText || undefined,
+    raw: rawJson,
+  };
+
+  const parts = [
+    message,
+    details,
+    hint,
+    code ? `[${code}]` : '',
+    typeof status === 'number' && status >= 400 ? `(HTTP ${status}${statusText ? ` ${statusText}` : ''})` : '',
+  ].filter(Boolean);
+
+  const readable =
+    parts.length > 0
+      ? parts.join(' — ')
+      : rawJson && rawJson !== '{}'
+      ? rawJson
+      : 'Unknown Supabase error (check browser Network tab for the /rest/v1/organizations response).';
+
+  return { logPayload, readable };
+}
+
 interface AuthContextValue {
   session: Session | null;
   user: User | null;
@@ -50,13 +104,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loadProfile = useCallback(
     async (userId: string) => {
       const supabase = getSupabaseClient();
-      const { data, error } = await supabase
+      const { data, error, status, statusText } = await supabase
         .from('profiles')
         .select('*')
         .eq('id', userId)
         .maybeSingle();
 
-      if (!error && data) {
+      if (error) {
+        const { logPayload, readable } = serializeSupabaseError(error, status, statusText);
+        console.error(`[pmfetoai] Failed to load profile: ${readable}`, JSON.stringify(logPayload));
+        return;
+      }
+
+      if (data) {
         const loadedProfile = data as Profile;
         setProfile(loadedProfile);
         if (loadedProfile.preferred_lang === 'ar' || loadedProfile.preferred_lang === 'en') {
@@ -69,17 +129,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loadOrganizations = useCallback(async (): Promise<Organization[]> => {
     const supabase = getSupabaseClient();
-    const { data, error } = await supabase
+    const {
+      data: { session: liveSession },
+    } = await supabase.auth.getSession();
+
+    if (!liveSession?.user) {
+      setWorkspacesLoaded(true);
+      return [];
+    }
+
+    const { data, error, status, statusText } = await supabase
       .from('organizations')
       .select('*')
       .order('created_at', { ascending: true });
 
     if (error) {
-      const details = [error.message, error.hint, error.code ? `(${error.code})` : '']
-        .filter(Boolean)
-        .join(' ');
-      console.error('[pmfetoai] Failed to load organizations:', error);
-      setWorkspaceError(details || 'Failed to load workspaces from Supabase.');
+      const { logPayload, readable } = serializeSupabaseError(error, status, statusText);
+      console.error(
+        `[pmfetoai] Failed to load organizations: ${readable}`,
+        JSON.stringify(logPayload)
+      );
+      setWorkspaceError(readable);
       setWorkspacesLoaded(true);
       return [];
     }
@@ -165,7 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setActiveOrgIdState(null);
         setWorkspaceError(null);
         setWorkspacesLoaded(true);
-      } else if (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'INITIAL_SESSION') {
+      } else if (event === 'SIGNED_IN' || event === 'USER_UPDATED') {
         await Promise.all([loadProfile(nextSession.user.id), loadOrganizations()]);
       }
       setLoading(false);
