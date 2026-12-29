@@ -11,9 +11,13 @@ Free-tier, multi-tenant project management desktop application built with:
 
 ![Command Center Dashboard](docs/showcase-screenshots/01-dashboard.png)
 
-| Integrations & Connector Hub | Projects & Progress | Super Admin Console |
+| Kanban Board | Dark Mode | Arabic (RTL) |
 | --- | --- | --- |
-| ![Integrations & Connector Hub](docs/showcase-screenshots/02-connectors.png) | ![Projects & Progress](docs/showcase-screenshots/03-projects.png) | ![Super Admin Console](docs/showcase-screenshots/04-admin.png) |
+| ![Kanban Board](docs/showcase-screenshots/07-kanban.png) | ![Dark Mode](docs/showcase-screenshots/06-dashboard-dark.png) | ![Arabic RTL Mode](docs/showcase-screenshots/05-dashboard-rtl.png) |
+
+| Integrations & Connector Hub | Projects & Progress | AI Daily Briefing Studio | Super Admin Console |
+| --- | --- | --- | --- |
+| ![Integrations & Connector Hub](docs/showcase-screenshots/02-connectors.png) | ![Projects & Progress](docs/showcase-screenshots/03-projects.png) | ![AI Daily Briefing Studio](docs/showcase-screenshots/08-briefing-studio.png) | ![Super Admin Console](docs/showcase-screenshots/04-admin.png) |
 
 > *Preview screenshots populated with fictional demo data (`.example` accounts, no real client data or API keys).*
 
