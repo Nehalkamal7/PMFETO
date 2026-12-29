@@ -7,6 +7,16 @@ Free-tier, multi-tenant project management desktop application built with:
 - **Backend API:** Python + FastAPI (JWT verification, RLS-forwarded Supabase client, Fernet connector config encryption)
 - **Database, Auth & Realtime:** Supabase Free Tier (Postgres + strict RLS + native Realtime on `tasks` and `sync_logs`, **no Ably**)
 
+## Preview
+
+![Command Center Dashboard](docs/showcase-screenshots/01-dashboard.png)
+
+| Integrations & Connector Hub | Projects & Progress | Super Admin Console |
+| --- | --- | --- |
+| ![Integrations & Connector Hub](docs/showcase-screenshots/02-connectors.png) | ![Projects & Progress](docs/showcase-screenshots/03-projects.png) | ![Super Admin Console](docs/showcase-screenshots/04-admin.png) |
+
+> *Preview screenshots populated with fictional demo data (`.example` accounts, no real client data or API keys).*
+
 ## Monorepo Structure
 
 ```text
