@@ -359,40 +359,217 @@ export default function IntegrationsPage() {
     }
   }
 
+  function parseCsvRows(text: string): string[][] {
+    const clean = text.replace(/^\uFEFF/, '');
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let cell = '';
+    let inQuotes = false;
+    for (let i = 0; i < clean.length; i++) {
+      const ch = clean[i];
+      const next = clean[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') {
+          cell += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          cell += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(cell.trim());
+        cell = '';
+      } else if (ch === '\n' || ch === '\r') {
+        if (ch === '\r' && next === '\n') i++;
+        row.push(cell.trim());
+        if (row.some((v) => v.length > 0)) rows.push(row);
+        row = [];
+        cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+    row.push(cell.trim());
+    if (row.some((v) => v.length > 0)) rows.push(row);
+    return rows;
+  }
+
+  function normalizeCsvStatus(raw: string): 'todo' | 'in_progress' | 'review' | 'done' | 'blocked' {
+    const s = raw.trim().toLowerCase();
+    if (/done|closed|complete|resolved|منجز|مكتمل|تم|مغلق/.test(s)) return 'done';
+    if (/review|qa|testing|verify|مراجعة|اختبار/.test(s)) return 'review';
+    if (/block|hold|stuck|wait|معلق|متوقف|محظور/.test(s)) return 'blocked';
+    if (/progress|doing|active|started|working|جاري|قيد|شغال/.test(s)) return 'in_progress';
+    return 'todo';
+  }
+
+  function normalizeCsvPriority(raw: string): 'low' | 'medium' | 'high' | 'urgent' {
+    const s = raw.trim().toLowerCase();
+    if (/urgent|critical|3|2|عاجل|طارئ/.test(s)) return 'urgent';
+    if (/high|1|مرتفع|عالي|مهم/.test(s)) return 'high';
+    if (/low|منخفض|بسيط/.test(s)) return 'low';
+    return 'medium';
+  }
+
+  async function importCsvClientSide(file: File, sourcePlatform: string): Promise<number> {
+    if (!activeOrg || !user) throw new Error('Sign in and select a workspace first.');
+    const resolvedProjectId = targetProjectId || projects[0]?.id;
+    if (!resolvedProjectId) {
+      throw new Error(
+        lang === 'ar'
+          ? 'اعمل مشروع واحد الأول في صفحة Projects عشان المهام تتحط جواه.'
+          : 'Create at least one project first so imported tasks have a destination.'
+      );
+    }
+
+    const csvText = await file.text();
+    const rows = parseCsvRows(csvText);
+    if (rows.length < 2) {
+      throw new Error(
+        lang === 'ar'
+          ? 'ملف الـ CSV فاضي أو فيه صف عناوين بس.'
+          : 'CSV file is empty or only contains a header row.'
+      );
+    }
+
+    const headers = rows[0].map((h) => h.trim().toLowerCase());
+    const findCol = (patterns: RegExp[]) =>
+      headers.findIndex((h) => patterns.some((re) => re.test(h)));
+
+    let customMap: Record<string, string> = {};
+    if (formValues.column_mapping_json?.trim()) {
+      try {
+        customMap = JSON.parse(formValues.column_mapping_json.trim()) as Record<string, string>;
+      } catch {
+        throw new Error('Invalid JSON in column mapping field.');
+      }
+    }
+    const mappedIdx = (key: string, fallbacks: RegExp[]) => {
+      const targetName = customMap[key]?.trim().toLowerCase();
+      if (targetName) {
+        const idx = headers.indexOf(targetName);
+        if (idx >= 0) return idx;
+      }
+      return findCol(fallbacks);
+    };
+
+    const titleIdx = mappedIdx('title', [/^(title|name|task|summary|subject|عنوان|المهمة|اسم)$/i, /title|name|task|عنوان|مهم/i]);
+    const descIdx = mappedIdx('description', [/desc|notes|detail|وصف|تفاصيل/i]);
+    const statusIdx = mappedIdx('status', [/stage|state|status|column|حالة|مرحلة/i]);
+    const prioIdx = mappedIdx('priority', [/priority|urgency|أولوية|اهمية|أهمية/i]);
+    const assigneeIdx = mappedIdx('assignee_name', [/assignee|owner|user|responsible|مسؤول|مكلف/i]);
+    const dueIdx = mappedIdx('due_date', [/deadline|due|date_deadline|تاريخ|موعد/i]);
+    const extIdIdx = mappedIdx('external_id', [/^id$|external|key|ref|كود|رقم/i]);
+
+    const taskPayloads = rows
+      .slice(1)
+      .map((r) => {
+        const rawTitle = (titleIdx >= 0 ? r[titleIdx] : r[0]) ?? '';
+        const title = rawTitle.trim().slice(0, 240);
+        if (!title) return null;
+        const rawDue = dueIdx >= 0 ? (r[dueIdx] ?? '').trim() : '';
+        const parsedDue = rawDue && !Number.isNaN(Date.parse(rawDue)) ? new Date(rawDue).toISOString() : null;
+        return {
+          org_id: activeOrg.id,
+          project_id: resolvedProjectId,
+          title,
+          description: descIdx >= 0 ? (r[descIdx] ?? '').trim() : '',
+          status: normalizeCsvStatus(statusIdx >= 0 ? (r[statusIdx] ?? '') : ''),
+          priority: normalizeCsvPriority(prioIdx >= 0 ? (r[prioIdx] ?? '') : ''),
+          assignee_name: assigneeIdx >= 0 ? ((r[assigneeIdx] ?? '').trim() || null) : null,
+          due_date: parsedDue,
+          source_platform: sourcePlatform,
+          external_id: extIdIdx >= 0 ? ((r[extIdIdx] ?? '').trim() || null) : null,
+          created_by: user.id,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    if (taskPayloads.length === 0) {
+      throw new Error(lang === 'ar' ? 'ملقتش أي مهام صالحة جوه الملف.' : 'No valid task rows found in CSV.');
+    }
+
+    const supabase = getSupabaseClient();
+    const { error: insertErr } = await supabase.from('tasks').insert(taskPayloads);
+    if (insertErr) throw new Error(friendlyConnectorError(insertErr.message));
+
+    if (activeConnector) {
+      await supabase.from('sync_logs').insert({
+        connector_id: activeConnector.id,
+        status: 'success',
+        items_synced: taskPayloads.length,
+      });
+      await supabase
+        .from('connectors')
+        .update({ last_synced_at: new Date().toISOString(), status: 'active', last_error: null })
+        .eq('id', activeConnector.id);
+    }
+
+    return taskPayloads.length;
+  }
+
   async function handleFileUpload() {
-    if (!uploadFile || !activeConnector || !session?.access_token) {
-      setModalError('Save the Excel/CSV connector first and choose a file.');
+    if (!uploadFile || !selectedItem) {
+      setModalError(lang === 'ar' ? 'اختار ملف CSV الأول.' : 'Choose a CSV or Excel file first.');
       return;
     }
     setUploading(true);
     setModalError(null);
     setTestState(null);
+    const isCsv = uploadFile.name.toLowerCase().endsWith('.csv');
     try {
-      const formData = new FormData();
-      formData.append('file', uploadFile);
-      if (targetProjectId) formData.append('project_id', targetProjectId);
-      if (formValues.column_mapping_json?.trim()) {
-        formData.append('column_mapping', formValues.column_mapping_json.trim());
+      // Try FastAPI backend first when connector exists & API is reachable (required for .xlsx)
+      if (activeConnector && session?.access_token && !isCsv) {
+        const formData = new FormData();
+        formData.append('file', uploadFile);
+        if (targetProjectId) formData.append('project_id', targetProjectId);
+        if (formValues.column_mapping_json?.trim()) {
+          formData.append('column_mapping', formValues.column_mapping_json.trim());
+        }
+        const res = await fetch(`${API_BASE_URL}/api/v1/connectors/${activeConnector.id}/upload`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          body: formData,
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setModalError(data.detail || 'Upload failed.');
+        } else {
+          setTestState({
+            ok: true,
+            message: `Imported ${data.items_synced ?? 0} task(s) from ${uploadFile.name}.`,
+          });
+          setUploadFile(null);
+          await loadData();
+        }
+        return;
       }
 
-      const res = await fetch(`${API_BASE_URL}/api/v1/connectors/${activeConnector.id}/upload`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session.access_token}` },
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setModalError(data.detail || 'Upload failed.');
-      } else {
-        setTestState({
-          ok: true,
-          message: `Imported ${data.items_synced ?? 0} task(s) from ${uploadFile.name}.`,
-        });
-        setUploadFile(null);
-        await loadData();
+      // Direct zero-server CSV import (works in standalone .exe with NO API Key, NO DB name, NO FastAPI!)
+      if (!isCsv) {
+        setModalError(
+          lang === 'ar'
+            ? 'للاستيراد المباشر بدون سيرفر أو API Key، احفظ/صدّر الملف بصيغة CSV من Odoo وارفعه هنا.'
+            : 'For direct import without a backend server, export as .csv from Odoo and upload it here.'
+        );
+        return;
       }
-    } catch {
-      setModalError(t.integrations.apiOfflineNote);
+
+      const count = await importCsvClientSide(uploadFile, selectedItem.provider === 'odoo' ? 'odoo' : 'excel_csv');
+      setTestState({
+        ok: true,
+        message:
+          lang === 'ar'
+            ? `تم استيراد ${count} مهمة بنجاح من ${uploadFile.name} مباشرة بدون API أو DB name!`
+            : `Imported ${count} task(s) directly from ${uploadFile.name} (no API key required).`,
+      });
+      setUploadFile(null);
+      await loadData();
+    } catch (err) {
+      setModalError(err instanceof Error ? friendlyConnectorError(err.message) : t.integrations.apiOfflineNote);
     } finally {
       setUploading(false);
     }
@@ -672,26 +849,42 @@ export default function IntegrationsPage() {
                 </div>
               )}
 
-              {/* Excel/CSV file upload block */}
-              {selectedItem.supportsFileUpload && (
+              {/* Direct CSV / Excel import block (shown on Excel/CSV AND Odoo for zero-IT workflow!) */}
+              {(selectedItem.supportsFileUpload || selectedItem.id === 'odoo') && (
                 <div className="space-y-2 rounded-lg border border-dashed border-line-strong bg-surface-subtle p-3.5">
-                  <p className="text-xs font-medium text-ink">{t.integrations.uploadFile}</p>
-                  <p className="text-[11px] text-ink-muted">{t.integrations.uploadHint}</p>
+                  <p className="text-xs font-medium text-ink">
+                    {selectedItem.id === 'odoo'
+                      ? (lang === 'ar'
+                          ? 'أسهل طريقة بدون API Key أو اسم قاعدة بيانات: استيراد CSV من Odoo مباشرة'
+                          : 'No API Key or DB name? Direct Odoo CSV Import')
+                      : t.integrations.uploadFile}
+                  </p>
+                  <p className="text-[11px] text-ink-muted">
+                    {selectedItem.id === 'odoo'
+                      ? (lang === 'ar'
+                          ? 'من قائمة المهام في Odoo: Actions ← Export ← CSV، وارفعه هنا فوراً (بيشتغل من غير سيرفر).'
+                          : 'In Odoo Tasks List: Actions → Export → CSV, then upload here (works without FastAPI or API keys).')
+                      : t.integrations.uploadHint}
+                  </p>
                   <input
                     type="file"
                     accept=".csv,.xlsx,.xlsm"
                     onChange={(e) => setUploadFile(e.target.files?.[0] ?? null)}
                     className="block w-full text-xs text-ink-muted file:me-3 file:rounded-md file:border file:border-line file:bg-surface file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-ink"
                   />
-                  {uploadFile && activeConnector && (
+                  {uploadFile && (
                     <button
                       type="button"
                       disabled={uploading}
                       onClick={handleFileUpload}
-                      className="pm-btn-secondary h-8 px-3 text-xs"
+                      className="pm-btn-primary h-8 px-3 text-xs"
                     >
                       {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                      <span>{uploading ? t.integrations.uploading : t.integrations.uploadNow}</span>
+                      <span>
+                        {uploading
+                          ? t.integrations.uploading
+                          : (lang === 'ar' ? 'استيراد المهام الآن' : 'Import Tasks Now')}
+                      </span>
                     </button>
                   )}
                 </div>
