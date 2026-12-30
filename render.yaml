@@ -5,7 +5,7 @@ services:
     plan: free
     rootDir: services/api
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /health
     autoDeploy: true
     envVars:
       - key: APP_ENV
