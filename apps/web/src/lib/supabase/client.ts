@@ -58,5 +58,5 @@ export function getSupabaseClient(): SupabaseClient {
 }
 
 export const API_BASE_URL = cleanEnvValue(
-  process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000'
+  process.env.NEXT_PUBLIC_API_URL ?? 'https://pmfetoai-api.vercel.app'
 ).replace(/\/+$/, '');
