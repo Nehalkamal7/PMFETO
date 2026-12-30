@@ -2,25 +2,28 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { Columns3, List, Plus, Search, X } from 'lucide-react';
+import { ArrowRight, Columns3, Download, List, Plus, Search, Sparkles, X } from 'lucide-react';
 import { useAuth } from '@/components/providers/auth-provider';
+import { useBriefing } from '@/components/providers/briefing-provider';
 import { useI18n } from '@/components/providers/i18n-provider';
 import { SourceBadge } from '@/components/ui/source-badge';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { cn, formatDateTime, formatRelativeDate } from '@/lib/utils';
 import { getSourceLabel } from '@/lib/connector-catalog';
-import type { Connector, Project, SyncLog, Task, TaskStatus } from '@/lib/types';
+import type { Connector, DailyReport, Project, SyncLog, Task, TaskStatus } from '@/lib/types';
 
 const STATUS_COLUMNS: TaskStatus[] = ['todo', 'in_progress', 'review', 'done', 'blocked'];
 
 export default function CommandCenterDashboardPage() {
   const { activeOrg, user } = useAuth();
+  const { briefingEnabled, briefingSettings } = useBriefing();
   const { t, lang } = useI18n();
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [latestSyncLog, setLatestSyncLog] = useState<SyncLog | null>(null);
+  const [todayReport, setTodayReport] = useState<DailyReport | null>(null);
   const [loading, setLoading] = useState(true);
 
   const [viewMode, setViewMode] = useState<'table' | 'kanban'>('table');
@@ -60,6 +63,20 @@ export default function CommandCenterDashboardPage() {
         .limit(1),
     ]);
 
+    if (briefingEnabled && user) {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const { data: rep } = await supabase
+        .from('daily_reports')
+        .select('*')
+        .eq('org_id', activeOrg.id)
+        .eq('user_id', user.id)
+        .eq('report_date', todayKey)
+        .maybeSingle();
+      setTodayReport((rep as DailyReport | null) ?? null);
+    } else {
+      setTodayReport(null);
+    }
+
     const loadedProjects = (projRes.data ?? []) as Project[];
     setProjects(loadedProjects);
     setQuickProjectId((cur) =>
@@ -69,7 +86,7 @@ export default function CommandCenterDashboardPage() {
     setConnectors((connRes.data ?? []) as Connector[]);
     setLatestSyncLog(((logRes.data ?? [])[0] as SyncLog | undefined) ?? null);
     setLoading(false);
-  }, [activeOrg]);
+  }, [activeOrg, briefingEnabled, user]);
 
   useEffect(() => {
     loadData();
@@ -176,6 +193,68 @@ export default function CommandCenterDashboardPage() {
     return new Set(tasks.filter((task) => task.source_platform !== 'manual').map((t) => t.source_platform)).size;
   }, [connectors, tasks]);
 
+  function exportTasksJson() {
+    const payload = filteredTasks.map((task) => ({
+      id: task.id,
+      title: task.title,
+      project: projectMap.get(task.project_id)?.name ?? '',
+      source: task.source_platform,
+      external_id: task.external_id ?? '',
+      status: task.status,
+      priority: task.priority,
+      assignee: task.assignee_name ?? '',
+      due_date: task.due_date ?? '',
+    }));
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pmfetoai-tasks-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportTasksCsv() {
+    const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = ['Title', 'Project', 'Source', 'External ID', 'Status', 'Priority', 'Assignee', 'Due Date'];
+    const rows = filteredTasks.map((task) =>
+      [
+        task.title,
+        projectMap.get(task.project_id)?.name ?? '',
+        task.source_platform,
+        task.external_id ?? '',
+        task.status,
+        task.priority,
+        task.assignee_name ?? '',
+        task.due_date ?? '',
+      ]
+        .map(esc)
+        .join(',')
+    );
+    const blob = new Blob([[headers.map(esc).join(','), ...rows].join('\n')], {
+      type: 'text/csv;charset=utf-8;',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `pmfetoai-tasks-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const taskSummary = useMemo(() => {
+    const done = tasks.filter((item) => item.status === 'done').length;
+    const inProgress = tasks.filter((item) => item.status === 'in_progress').length;
+    const blocked = tasks.filter((item) => item.status === 'blocked').length;
+    return { done, inProgress, blocked };
+  }, [tasks]);
+
+  const briefingSnippet = useMemo(() => {
+    const raw = (todayReport?.edited_text || todayReport?.original_text || '').trim();
+    if (!raw) return '';
+    return raw.replace(/^#+\s*/gm, '').replace(/\s+/g, ' ').slice(0, 220);
+  }, [todayReport]);
+
   const hasFilters =
     searchQuery.trim() !== '' ||
     sourceFilter !== 'all' ||
@@ -231,6 +310,54 @@ export default function CommandCenterDashboardPage() {
               {formatDateTime(latestSyncLog.created_at, lang)}
             </p>
           )}
+        </div>
+      </div>
+
+      {/* Live AI Daily Briefing Summary Card */}
+      <div className="pm-card p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-surface-subtle text-ink">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-semibold text-ink">
+                  {lang === 'ar' ? 'الملخص اليومي بالذكاء الاصطناعي' : 'AI Daily Briefing'}
+                </h2>
+                <span className="pm-badge py-0 text-[10px]">
+                  {briefingEnabled
+                    ? briefingSettings?.model_name || briefingSettings?.ai_provider || 'Enabled'
+                    : lang === 'ar'
+                    ? 'اختياري'
+                    : 'Opt-in'}
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-ink-muted">
+                {briefingSnippet
+                  ? `${briefingSnippet}${briefingSnippet.length >= 220 ? '…' : ''}`
+                  : lang === 'ar'
+                  ? `ملخص حي: ${taskSummary.done} مكتملة · ${taskSummary.inProgress} قيد التنفيذ · ${taskSummary.blocked} متوقفة`
+                  : `Live snapshot: ${taskSummary.done} done · ${taskSummary.inProgress} in progress · ${taskSummary.blocked} blocked`}
+              </p>
+            </div>
+          </div>
+
+          <Link
+            href={briefingEnabled ? '/today' : '/settings'}
+            className="pm-btn-secondary h-8 shrink-0 px-3 text-xs"
+          >
+            <span>
+              {briefingEnabled
+                ? lang === 'ar'
+                  ? 'استوديو الملخص'
+                  : 'Open Briefing Studio'
+                : lang === 'ar'
+                ? 'تفعيل الملخص'
+                : 'Enable in Settings'}
+            </span>
+            <ArrowRight className="h-3 w-3 rtl:rotate-180" />
+          </Link>
         </div>
       </div>
 
@@ -344,11 +471,33 @@ export default function CommandCenterDashboardPage() {
             )}
           </div>
 
-          <div
-            role="group"
-            aria-label="Board view"
-            className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface p-0.5 text-xs font-medium self-start"
-          >
+          <div className="flex flex-wrap items-center gap-2 self-start">
+            <button
+              type="button"
+              onClick={exportTasksCsv}
+              disabled={filteredTasks.length === 0}
+              className="pm-btn-secondary h-8 px-2.5 text-xs"
+              title="Export filtered tasks as CSV"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={exportTasksJson}
+              disabled={filteredTasks.length === 0}
+              className="pm-btn-secondary h-8 px-2.5 text-xs"
+              title="Export filtered tasks as JSON"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>JSON</span>
+            </button>
+
+            <div
+              role="group"
+              aria-label="Board view"
+              className="inline-flex h-8 shrink-0 items-center rounded-lg border border-line bg-surface p-0.5 text-xs font-medium"
+            >
             <button
               type="button"
               onClick={() => setViewMode('table')}
@@ -371,6 +520,7 @@ export default function CommandCenterDashboardPage() {
               <Columns3 className="h-3.5 w-3.5" />
               <span>{t.dashboard.viewKanban}</span>
             </button>
+          </div>
           </div>
         </div>
 

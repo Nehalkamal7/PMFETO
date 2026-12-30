@@ -12,6 +12,7 @@ import {
   Menu,
   Plug,
   Plus,
+  Search,
   Settings,
   ShieldCheck,
   Sparkles,
@@ -24,6 +25,7 @@ import { BrandMark } from '@/components/ui/brand-mark';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { LanguageSwitcher } from '@/components/ui/language-switcher';
 import { DesktopUpdateBanner } from '@/components/ui/desktop-update-banner';
+import { CommandPalette } from '@/components/ui/command-palette';
 import { getSupabaseClient } from '@/lib/supabase/client';
 import { cn } from '@/lib/utils';
 
@@ -328,12 +330,25 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('pmfetoai:open-command-palette'))}
+              className="hidden sm:inline-flex h-8 items-center gap-2 rounded-lg border border-line bg-surface-subtle px-2.5 text-xs text-ink-subtle transition-colors hover:border-line-strong hover:text-ink"
+              title="Quick search (Ctrl+K)"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>Search…</span>
+              <kbd className="rounded border border-line bg-surface px-1 py-0.5 font-mono text-[10px]">
+                Ctrl K
+              </kbd>
+            </button>
             <LanguageSwitcher />
             <ThemeToggle />
           </div>
         </header>
 
         <DesktopUpdateBanner />
+        <CommandPalette />
 
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">{children}</main>
       </div>
