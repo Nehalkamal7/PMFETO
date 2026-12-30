@@ -163,11 +163,36 @@ export default function IntegrationsPage() {
     setUploadFile(null);
   }
 
+  function normalizeProviderUrl(provider: string, raw: string): string {
+    const trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (provider !== 'odoo' && provider !== 'jira') return trimmed;
+    const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    try {
+      const u = new URL(withScheme);
+      return u.origin;
+    } catch {
+      return trimmed.replace(/\/+$/, '');
+    }
+  }
+
+  function friendlyConnectorError(msg: string): string {
+    if (/permission denied for table connectors/i.test(msg)) {
+      return lang === 'ar'
+        ? 'قاعدة البيانات محتاجة تشغيل ملف التحديث (20261230000006_fix_connector_grants_and_rls.sql) في Supabase SQL Editor عشان تسمح بحفظ الربط.'
+        : 'Run migration 20261230000006_fix_connector_grants_and_rls.sql in Supabase SQL Editor to grant table permissions on public.connectors.';
+    }
+    return msg;
+  }
+
   function buildConfigPayload(): Record<string, unknown> {
     const config: Record<string, unknown> = {};
     Object.entries(formValues).forEach(([key, value]) => {
-      const trimmed = value.trim();
+      let trimmed = value.trim();
       if (!trimmed) return;
+      if (selectedItem && (key === 'url' || key === 'base_url')) {
+        trimmed = normalizeProviderUrl(selectedItem.provider, trimmed);
+      }
       if (key === 'column_mapping_json') {
         config.column_mapping = JSON.parse(trimmed);
       } else if (key === 'field_mapping_json') {
@@ -303,7 +328,7 @@ export default function IntegrationsPage() {
           .select('id, org_id, user_id, provider, status, sync_interval_sec, last_synced_at, last_error, created_at, updated_at')
           .single();
         if (error) {
-          setModalError(error.message);
+          setModalError(friendlyConnectorError(error.message));
         } else {
           setActiveConnector(data as Connector);
           setApiFallbackNote(true);
@@ -322,7 +347,7 @@ export default function IntegrationsPage() {
           .select('id, org_id, user_id, provider, status, sync_interval_sec, last_synced_at, last_error, created_at, updated_at')
           .single();
         if (error) {
-          setModalError(error.message);
+          setModalError(friendlyConnectorError(error.message));
         } else {
           setActiveConnector(data as Connector);
           setApiFallbackNote(true);
@@ -585,6 +610,13 @@ export default function IntegrationsPage() {
                   <label className="block text-xs font-medium text-ink-muted">
                     {lang === 'ar' ? field.labelAr : field.labelEn}
                   </label>
+                  {field.key === 'url' && selectedItem.id === 'odoo' && (
+                    <span className="block text-[10px] text-ink-subtle">
+                      {lang === 'ar'
+                        ? 'ملاحظة: لو لصقت رابط زي /odoo/action-192 هيتم تنظيفه تلقائياً لرابط السيرفر الأساسي.'
+                        : 'Tip: Pasting /odoo/action-192 is auto-cleaned to your base Odoo domain.'}
+                    </span>
+                  )}
                   {field.type === 'select' ? (
                     <select
                       value={formValues[field.key] ?? field.options?.[0]?.value ?? ''}
@@ -617,6 +649,14 @@ export default function IntegrationsPage() {
                       onChange={(e) =>
                         setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
                       }
+                      onBlur={(e) => {
+                        if (field.key === 'url' || field.key === 'base_url') {
+                          const cleaned = normalizeProviderUrl(selectedItem.provider, e.target.value);
+                          if (cleaned && cleaned !== e.target.value.trim()) {
+                            setFormValues((prev) => ({ ...prev, [field.key]: cleaned }));
+                          }
+                        }
+                      }}
                       placeholder={field.placeholder}
                       className="pm-input"
                       dir="ltr"
@@ -624,6 +664,13 @@ export default function IntegrationsPage() {
                   )}
                 </div>
               ))}
+
+              {/* Quick human setup guide */}
+              {(selectedItem.guideEn || selectedItem.guideAr) && (
+                <div className="rounded-lg border border-line bg-surface-subtle px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
+                  {lang === 'ar' ? selectedItem.guideAr : selectedItem.guideEn}
+                </div>
+              )}
 
               {/* Excel/CSV file upload block */}
               {selectedItem.supportsFileUpload && (

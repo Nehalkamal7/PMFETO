@@ -32,6 +32,7 @@ from app.services.scheduler import (
 )
 from connectors.base import ConnectionTestResult
 from connectors.excel_csv import ExcelCsvConnector
+from connectors.odoo import detect_odoo_databases, normalize_odoo_url
 from connectors.registry import get_connector, list_connector_metadata, resolve_provider_key
 
 router = APIRouter(prefix="/api/v1/connectors", tags=["connectors"])
@@ -58,6 +59,28 @@ def _sanitize_connector(row: dict[str, Any]) -> dict[str, Any]:
 async def list_providers() -> list[dict[str, Any]]:
     """Return metadata for all connectors registered in the Universal Connector Hub."""
     return list_connector_metadata()
+
+
+@router.post("/odoo/detect-db")
+async def odoo_detect_db(
+    payload: dict[str, Any],
+    _user: AuthenticatedUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Normalize any pasted Odoo browser URL and attempt to list databases."""
+    raw_url = str(payload.get("url") or "").strip()
+    base_url = normalize_odoo_url(raw_url)
+    if not base_url:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Please enter an Odoo URL.")
+    dbs = await detect_odoo_databases(base_url)
+    return {
+        "normalized_url": base_url,
+        "databases": dbs,
+        "message": (
+            f"Found {len(dbs)} database(s)."
+            if dbs
+            else "Database listing is disabled on this Odoo server — check Settings → Technical or ask your Odoo admin for the exact DB name."
+        ),
+    }
 
 
 @router.post("/test", response_model=ConnectionTestResult)

@@ -5,6 +5,8 @@ import xmlrpc.client
 from datetime import datetime
 from typing import Any
 
+from urllib.parse import urlsplit
+
 import httpx
 
 from connectors.base import (
@@ -48,8 +50,57 @@ def _extract_m2o_name(value: Any) -> str | None:
     return None
 
 
+def normalize_odoo_url(raw_url: str) -> str:
+    """Normalize ANY pasted Odoo browser URL to its RPC base origin.
+
+    Examples:
+        "https://e.aait.sa/odoo/action-192" -> "https://e.aait.sa"
+        "e.aait.sa/web#cids=1&menu_id=12"   -> "https://e.aait.sa"
+        "http://localhost:8069/odoo/"       -> "http://localhost:8069"
+    """
+    cleaned = str(raw_url or "").strip()
+    if not cleaned:
+        return ""
+    if not cleaned.startswith(("http://", "https://")):
+        cleaned = f"https://{cleaned}"
+    parts = urlsplit(cleaned)
+    if not parts.netloc:
+        return cleaned.rstrip("/")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+async def detect_odoo_databases(raw_url: str) -> list[str]:
+    """Attempt to discover available Odoo database names from the server."""
+    base_url = normalize_odoo_url(raw_url)
+    if not base_url:
+        return []
+    async with httpx.AsyncClient(timeout=12.0) as client:
+        # Try standard JSON-RPC db.list first
+        try:
+            r = await client.post(
+                f"{base_url}/jsonrpc",
+                json={"jsonrpc": "2.0", "method": "call", "params": {"service": "db", "method": "list", "args": []}, "id": 1},
+            )
+            if r.status_code == 200:
+                res = r.json().get("result")
+                if isinstance(res, list) and res:
+                    return [str(x) for x in res]
+        except Exception:
+            pass
+        # Fallback: /web/database/list
+        try:
+            r = await client.post(f"{base_url}/web/database/list", json={"jsonrpc": "2.0", "method": "call", "params": {}})
+            if r.status_code == 200:
+                res = r.json().get("result")
+                if isinstance(res, list) and res:
+                    return [str(x) for x in res]
+        except Exception:
+            pass
+    return []
+
+
 def _build_credentials(config: dict[str, Any]) -> tuple[str, str, str, str, str]:
-    url = str(config.get("url") or "").strip().rstrip("/")
+    url = normalize_odoo_url(str(config.get("url") or ""))
     db = str(config.get("db") or "").strip()
     email = str(config.get("email") or config.get("username") or "").strip()
     secret = str(config.get("api_key") or config.get("password") or "").strip()
@@ -121,11 +172,18 @@ class OdooConnector(BaseConnector):
             else:
                 uid = await self._jsonrpc_call(url, "common", "authenticate", [db, email, secret, {}])
             if not uid:
-                return ConnectionTestResult(ok=False, message="Odoo authentication returned empty uid.")
+                return ConnectionTestResult(
+                    ok=False,
+                    message=(
+                        f"Odoo rejected login for '{email}' on database '{db}'. "
+                        "Check the exact technical database name (usually no spaces, e.g. auric_solutions) "
+                        "and use an Odoo API Key (Profile → Account Security → New API Key)."
+                    ),
+                )
             return ConnectionTestResult(
                 ok=True,
-                message=f"Connected to Odoo ({db}) via {protocol.upper()}.",
-                details={"uid": uid, "protocol": protocol},
+                message=f"Connected to Odoo ({db}) at {url} via {protocol.upper()}.",
+                details={"uid": uid, "protocol": protocol, "normalized_url": url},
             )
         except Exception as exc:
             return ConnectionTestResult(ok=False, message=f"Odoo connection failed: {exc}")

@@ -255,3 +255,12 @@ def test_custom_webhook_preview_endpoint() -> None:
     assert body["tasks"][0]["status"] == "done"
     assert body["tasks"][0]["source_platform"] == "linear_like"
     assert body["tasks"][0]["assignee_name"] == "Rami"
+
+
+def test_odoo_url_normalization_strips_browser_paths() -> None:
+    from connectors.odoo import normalize_odoo_url
+
+    assert normalize_odoo_url("https://e.aait.sa/odoo/action-192") == "https://e.aait.sa"
+    assert normalize_odoo_url("e.aait.sa/web#cids=1&menu_id=12") == "https://e.aait.sa"
+    assert normalize_odoo_url("http://localhost:8069/odoo/project/7/") == "http://localhost:8069"
+    assert normalize_odoo_url("  ") == ""

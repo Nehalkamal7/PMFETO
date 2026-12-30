@@ -6,6 +6,8 @@ export interface ConnectorCatalogItem {
   category: 'pull' | 'push' | 'hybrid' | 'file';
   descriptionEn: string;
   descriptionAr: string;
+  guideEn?: string;
+  guideAr?: string;
   supportsPull: boolean;
   supportsWebhook: boolean;
   supportsFileUpload: boolean;
@@ -28,6 +30,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     category: 'hybrid',
     descriptionEn: 'Ingest project.task records via JSON-RPC or XML-RPC.',
     descriptionAr: 'استيراد مهام project.task عبر JSON-RPC أو XML-RPC.',
+    guideEn: 'Paste any Odoo link from your browser — paths like /odoo/action-192 are stripped automatically. For API Key: Avatar → My Profile → Account Security → New API Key.',
+    guideAr: 'الصق أي رابط من المتصفح عادي — بنشيل /odoo/action-192 لوحدنا. ولعمل API Key: صورتك ← ملفي الشخصي ← أمان الحساب ← New API Key.',
     supportsPull: true,
     supportsWebhook: true,
     supportsFileUpload: false,
@@ -55,6 +59,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     category: 'hybrid',
     descriptionEn: 'Sync Notion databases and pages via REST API.',
     descriptionAr: 'مزامنة قواعد بيانات وصفحات Notion عبر واجهة REST API.',
+    guideEn: 'Create an integration at notion.so/my-integrations, copy the token (ntn_...), then share your database with it.',
+    guideAr: 'اعمل Integration من notion.so/my-integrations، انسخ التوكن (ntn_...)، واعمّل Share لقاعدة البيانات معاه.',
     supportsPull: true,
     supportsWebhook: true,
     supportsFileUpload: false,
@@ -85,6 +91,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     category: 'hybrid',
     descriptionEn: 'Sync Jira Cloud or Server issues via REST API v3.',
     descriptionAr: 'مزامنة مهام Jira Cloud أو Server عبر REST API v3.',
+    guideEn: 'Generate a token at id.atlassian.com/manage-profile/security/api-tokens and use your Atlassian login email.',
+    guideAr: 'طلّع API Token من id.atlassian.com/manage-profile/security/api-tokens واكتب إيميل حسابك في Atlassian.',
     supportsPull: true,
     supportsWebhook: true,
     supportsFileUpload: false,
@@ -118,6 +126,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     category: 'file',
     descriptionEn: 'Upload .xlsx or .csv files with smart column mapping.',
     descriptionAr: 'رفع ملفات .xlsx أو .csv مع ربط تلقائي للأعمدة.',
+    guideEn: 'Fastest way to import tasks from Odoo or any tool: export Excel/CSV and upload it directly — no API keys needed.',
+    guideAr: 'أسهل طريقة فورية بدون API: صدّر المهام Excel أو CSV من Odoo أو أي برنامج وارفع الملف هنا مباشرة.',
     supportsPull: false,
     supportsWebhook: false,
     supportsFileUpload: true,
