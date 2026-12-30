@@ -18,6 +18,7 @@ export interface ConnectorCatalogItem {
     type: 'text' | 'password' | 'url' | 'textarea' | 'select';
     placeholder?: string;
     required?: boolean;
+    advanced?: boolean;
     options?: Array<{ value: string; label: string }>;
   }>;
 }
@@ -36,15 +37,16 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     supportsWebhook: true,
     supportsFileUpload: false,
     fields: [
-      { key: 'url', labelEn: 'Odoo URL', labelAr: 'رابط Odoo', type: 'url', placeholder: 'https://company.odoo.com', required: true },
-      { key: 'db', labelEn: 'Database name', labelAr: 'اسم قاعدة البيانات', type: 'text', placeholder: 'prod_db', required: true },
-      { key: 'email', labelEn: 'Email / Login', labelAr: 'البريد الإلكتروني', type: 'text', placeholder: 'admin@company.com', required: true },
-      { key: 'api_key', labelEn: 'Password or API Key', labelAr: 'كلمة المرور أو مفتاح API', type: 'password', required: true },
+      { key: 'url', labelEn: 'Odoo Link', labelAr: 'رابط Odoo', type: 'url', placeholder: 'https://e.aait.sa', required: true },
+      { key: 'email', labelEn: 'Email', labelAr: 'الإيميل', type: 'text', placeholder: 'you@company.com', required: true },
+      { key: 'api_key', labelEn: 'Password (or API Key)', labelAr: 'الباسورد (أو API Key)', type: 'password', required: true },
+      { key: 'db', labelEn: 'Database name (only if server asks)', labelAr: 'اسم قاعدة البيانات (اختياري)', type: 'text', placeholder: 'prod_db', advanced: true },
       {
         key: 'protocol',
         labelEn: 'Protocol',
         labelAr: 'البروتوكول',
         type: 'select',
+        advanced: true,
         options: [
           { value: 'jsonrpc', label: 'JSON-RPC' },
           { value: 'xmlrpc', label: 'XML-RPC' },
@@ -100,7 +102,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
       { key: 'base_url', labelEn: 'Jira Site URL', labelAr: 'رابط موقع Jira', type: 'url', placeholder: 'https://team.atlassian.net', required: true },
       { key: 'email', labelEn: 'Account Email', labelAr: 'البريد الإلكتروني', type: 'text', placeholder: 'you@company.com', required: true },
       { key: 'api_token', labelEn: 'API Token', labelAr: 'رمز API', type: 'password', required: true },
-      { key: 'project_key', labelEn: 'Project Key (optional)', labelAr: 'مفتاح المشروع (اختياري)', type: 'text', placeholder: 'ENG' },
+      { key: 'project_key', labelEn: 'Project Key (optional)', labelAr: 'مفتاح المشروع (اختياري)', type: 'text', placeholder: 'ENG', advanced: true },
     ],
   },
   {
@@ -115,8 +117,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     supportsFileUpload: false,
     fields: [
       { key: 'csv_url', labelEn: 'Public Sheet or CSV URL', labelAr: 'رابط الجدول العام أو CSV', type: 'url', placeholder: 'https://docs.google.com/spreadsheets/d/...' },
-      { key: 'sheet_id', labelEn: 'Sheet ID (for API v4)', labelAr: 'معرّف الجدول (لـ API v4)', type: 'text' },
-      { key: 'api_key', labelEn: 'Google API Key (optional)', labelAr: 'مفتاح Google API (اختياري)', type: 'password' },
+      { key: 'sheet_id', labelEn: 'Sheet ID (for API v4)', labelAr: 'معرّف الجدول (لـ API v4)', type: 'text', advanced: true },
+      { key: 'api_key', labelEn: 'Google API Key (optional)', labelAr: 'مفتاح Google API (اختياري)', type: 'password', advanced: true },
     ],
   },
   {
@@ -132,8 +134,8 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     supportsWebhook: false,
     supportsFileUpload: true,
     fields: [
-      { key: 'sheet_name', labelEn: 'Sheet name (optional)', labelAr: 'اسم الورقة (اختياري)', type: 'text', placeholder: 'Sheet1' },
-      { key: 'column_mapping_json', labelEn: 'Column Mapping JSON (optional)', labelAr: 'خريطة الأعمدة JSON (اختياري)', type: 'textarea', placeholder: '{"title":"Task","status":"State","priority":"Urgency"}' },
+      { key: 'sheet_name', labelEn: 'Sheet name (optional)', labelAr: 'اسم الورقة (اختياري)', type: 'text', placeholder: 'Sheet1', advanced: true },
+      { key: 'column_mapping_json', labelEn: 'Column Mapping JSON (optional)', labelAr: 'خريطة الأعمدة JSON (اختياري)', type: 'textarea', placeholder: '{"title":"Task","status":"State","priority":"Urgency"}', advanced: true },
     ],
   },
   {
@@ -148,7 +150,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     supportsFileUpload: false,
     fields: [
       { key: 'webhook_url', labelEn: 'Outgoing Webhook URL (optional)', labelAr: 'رابط Webhook الصادر (اختياري)', type: 'url', placeholder: 'https://hooks.slack.com/services/...' },
-      { key: 'webhook_secret', labelEn: 'Shared Webhook Secret', labelAr: 'مفتاح التحقق السري', type: 'password' },
+      { key: 'webhook_secret', labelEn: 'Shared Webhook Secret', labelAr: 'مفتاح التحقق السري', type: 'password', advanced: true },
     ],
   },
   {
@@ -163,7 +165,7 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     supportsFileUpload: false,
     fields: [
       { key: 'webhook_url', labelEn: 'Discord Webhook URL (optional)', labelAr: 'رابط Discord Webhook (اختياري)', type: 'url', placeholder: 'https://discord.com/api/webhooks/...' },
-      { key: 'webhook_secret', labelEn: 'Shared Webhook Secret', labelAr: 'مفتاح التحقق السري', type: 'password' },
+      { key: 'webhook_secret', labelEn: 'Shared Webhook Secret', labelAr: 'مفتاح التحقق السري', type: 'password', advanced: true },
     ],
   },
   {
@@ -192,10 +194,10 @@ export const CONNECTOR_CATALOG: ConnectorCatalogItem[] = [
     supportsFileUpload: false,
     fields: [
       { key: 'source_name', labelEn: 'Custom Source Label', labelAr: 'اسم المصدر المخصص', type: 'text', placeholder: 'linear_internal' },
-      { key: 'items_path', labelEn: 'Items Array Path (optional)', labelAr: 'مسار قائمة العناصر (اختياري)', type: 'text', placeholder: 'data.items' },
+      { key: 'items_path', labelEn: 'Items Array Path (optional)', labelAr: 'مسار قائمة العناصر (اختياري)', type: 'text', placeholder: 'data.items', advanced: true },
       { key: 'pull_url', labelEn: 'Optional Pull URL', labelAr: 'رابط الجلب الاختياري', type: 'url', placeholder: 'https://api.example.com/tasks' },
-      { key: 'webhook_secret', labelEn: 'Webhook Secret', labelAr: 'المفتاح السري', type: 'password' },
-      { key: 'field_mapping_json', labelEn: 'Field Mapping JSON', labelAr: 'خريطة الحقول JSON', type: 'textarea', placeholder: '{"title":"data.title","status":"state","external_id":"id"}' },
+      { key: 'webhook_secret', labelEn: 'Webhook Secret', labelAr: 'المفتاح السري', type: 'password', advanced: true },
+      { key: 'field_mapping_json', labelEn: 'Field Mapping JSON', labelAr: 'خريطة الحقول JSON', type: 'textarea', placeholder: '{"title":"data.title","status":"state","external_id":"id"}', advanced: true },
     ],
   },
 ];

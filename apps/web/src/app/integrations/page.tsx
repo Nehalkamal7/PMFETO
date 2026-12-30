@@ -781,66 +781,125 @@ export default function IntegrationsPage() {
                 </div>
               )}
 
-              {/* Provider-specific credential fields */}
-              {selectedItem.fields.map((field) => (
-                <div key={field.key} className="space-y-1">
-                  <label className="block text-xs font-medium text-ink-muted">
-                    {lang === 'ar' ? field.labelAr : field.labelEn}
-                  </label>
-                  {field.key === 'url' && selectedItem.id === 'odoo' && (
-                    <span className="block text-[10px] text-ink-subtle">
-                      {lang === 'ar'
-                        ? 'ملاحظة: لو لصقت رابط زي /odoo/action-192 هيتم تنظيفه تلقائياً لرابط السيرفر الأساسي.'
-                        : 'Tip: Pasting /odoo/action-192 is auto-cleaned to your base Odoo domain.'}
-                    </span>
-                  )}
-                  {field.type === 'select' ? (
-                    <select
-                      value={formValues[field.key] ?? field.options?.[0]?.value ?? ''}
-                      onChange={(e) =>
-                        setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
-                      }
-                      className="pm-input"
-                    >
-                      {(field.options ?? []).map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : field.type === 'textarea' ? (
-                    <textarea
-                      rows={3}
-                      value={formValues[field.key] ?? ''}
-                      onChange={(e) =>
-                        setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
-                      }
-                      placeholder={field.placeholder}
-                      className="pm-input font-mono text-xs"
-                      dir="ltr"
-                    />
-                  ) : (
-                    <input
-                      type={field.type}
-                      value={formValues[field.key] ?? ''}
-                      onChange={(e) =>
-                        setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
-                      }
-                      onBlur={(e) => {
-                        if (field.key === 'url' || field.key === 'base_url') {
-                          const cleaned = normalizeProviderUrl(selectedItem.provider, e.target.value);
-                          if (cleaned && cleaned !== e.target.value.trim()) {
-                            setFormValues((prev) => ({ ...prev, [field.key]: cleaned }));
-                          }
+              {/* Essential credential fields (kept minimal & easy) */}
+              {selectedItem.fields
+                .filter((f) => !f.advanced)
+                .map((field) => (
+                  <div key={field.key} className="space-y-1">
+                    <label className="block text-xs font-medium text-ink-muted">
+                      {lang === 'ar' ? field.labelAr : field.labelEn}
+                    </label>
+                    {field.key === 'url' && selectedItem.id === 'odoo' && (
+                      <span className="block text-[10px] text-ink-subtle">
+                        {lang === 'ar'
+                          ? 'ملاحظة: لو لصقت رابط زي /odoo/action-192 هيتم تنظيفه تلقائياً.'
+                          : 'Tip: Pasting /odoo/action-192 is auto-cleaned to the base domain.'}
+                      </span>
+                    )}
+                    {field.type === 'select' ? (
+                      <select
+                        value={formValues[field.key] ?? field.options?.[0]?.value ?? ''}
+                        onChange={(e) =>
+                          setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
                         }
-                      }}
-                      placeholder={field.placeholder}
-                      className="pm-input"
-                      dir="ltr"
-                    />
-                  )}
-                </div>
-              ))}
+                        className="pm-input"
+                      >
+                        {(field.options ?? []).map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : field.type === 'textarea' ? (
+                      <textarea
+                        rows={3}
+                        value={formValues[field.key] ?? ''}
+                        onChange={(e) =>
+                          setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                        }
+                        placeholder={field.placeholder}
+                        className="pm-input font-mono text-xs"
+                        dir="ltr"
+                      />
+                    ) : (
+                      <input
+                        type={field.type}
+                        value={formValues[field.key] ?? ''}
+                        onChange={(e) =>
+                          setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                        }
+                        onBlur={(e) => {
+                          if (field.key === 'url' || field.key === 'base_url') {
+                            const cleaned = normalizeProviderUrl(selectedItem.provider, e.target.value);
+                            if (cleaned && cleaned !== e.target.value.trim()) {
+                              setFormValues((prev) => ({ ...prev, [field.key]: cleaned }));
+                            }
+                          }
+                        }}
+                        placeholder={field.placeholder}
+                        className="pm-input"
+                        dir="ltr"
+                      />
+                    )}
+                  </div>
+                ))}
+
+              {/* Optional advanced fields collapsed by default */}
+              {selectedItem.fields.some((f) => f.advanced) && (
+                <details className="rounded-lg border border-line bg-surface-subtle px-3 py-2">
+                  <summary className="cursor-pointer select-none text-xs font-medium text-ink-muted">
+                    {lang === 'ar' ? 'خيارات متقدمة (اختياري)' : 'Advanced options (optional)'}
+                  </summary>
+                  <div className="mt-3 space-y-3">
+                    {selectedItem.fields
+                      .filter((f) => f.advanced)
+                      .map((field) => (
+                        <div key={field.key} className="space-y-1">
+                          <label className="block text-xs font-medium text-ink-muted">
+                            {lang === 'ar' ? field.labelAr : field.labelEn}
+                          </label>
+                          {field.type === 'select' ? (
+                            <select
+                              value={formValues[field.key] ?? field.options?.[0]?.value ?? ''}
+                              onChange={(e) =>
+                                setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                              }
+                              className="pm-input"
+                            >
+                              {(field.options ?? []).map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+                          ) : field.type === 'textarea' ? (
+                            <textarea
+                              rows={3}
+                              value={formValues[field.key] ?? ''}
+                              onChange={(e) =>
+                                setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                              }
+                              placeholder={field.placeholder}
+                              className="pm-input font-mono text-xs"
+                              dir="ltr"
+                            />
+                          ) : (
+                            <input
+                              type={field.type}
+                              value={formValues[field.key] ?? ''}
+                              onChange={(e) =>
+                                setFormValues((prev) => ({ ...prev, [field.key]: e.target.value }))
+                              }
+                              placeholder={field.placeholder}
+                              className="pm-input"
+                              dir="ltr"
+                            />
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                </details>
+              )}
 
               {/* Quick human setup guide */}
               {(selectedItem.guideEn || selectedItem.guideAr) && (

@@ -99,7 +99,7 @@ async def detect_odoo_databases(raw_url: str) -> list[str]:
     return []
 
 
-def _build_credentials(config: dict[str, Any]) -> tuple[str, str, str, str, str]:
+def _build_credentials(config: dict[str, Any], *, require_db: bool = True) -> tuple[str, str, str, str, str]:
     url = normalize_odoo_url(str(config.get("url") or ""))
     db = str(config.get("db") or "").strip()
     email = str(config.get("email") or config.get("username") or "").strip()
@@ -107,8 +107,10 @@ def _build_credentials(config: dict[str, Any]) -> tuple[str, str, str, str, str]
     protocol = str(config.get("protocol") or "jsonrpc").strip().lower()
     if protocol not in ("jsonrpc", "xmlrpc"):
         protocol = "jsonrpc"
-    if not (url and db and email and secret):
-        raise ValueError("Odoo requires url, db, email, and api_key (or password).")
+    if not (url and email and secret):
+        raise ValueError("Odoo requires URL, email, and password (or API key).")
+    if require_db and not db:
+        raise ValueError("Odoo database name could not be auto-detected from this server.")
     return url, db, email, secret, protocol
 
 
@@ -119,7 +121,7 @@ class OdooConnector(BaseConnector):
     supports_pull = True
     supports_webhook = True
     supports_file_upload = False
-    required_config_fields = ("url", "db", "email", "api_key")
+    required_config_fields = ("url", "email", "api_key")
 
     async def _jsonrpc_call(self, url: str, service: str, method: str, args: list[Any]) -> Any:
         payload = {
@@ -164,9 +166,22 @@ class OdooConnector(BaseConnector):
         )
         return int(uid), list(records) if isinstance(records, list) else []
 
+    async def _resolve_db(self, url: str, db: str) -> str:
+        """Use provided DB name, or auto-detect from official Odoo db.list when blank."""
+        if db:
+            return db
+        found = await detect_odoo_databases(url)
+        if found:
+            return found[0]
+        raise ValueError(
+            "This Odoo server hides its database list for security. "
+            "Add the exact Database name under Advanced options, or use Direct CSV Import (no DB name or API key needed)."
+        )
+
     async def test_connection(self, config: dict[str, Any]) -> ConnectionTestResult:
         try:
-            url, db, email, secret, protocol = _build_credentials(config)
+            url, db, email, secret, protocol = _build_credentials(config, require_db=False)
+            db = await self._resolve_db(url, db)
             if protocol == "xmlrpc":
                 uid, _ = await asyncio.to_thread(self._xmlrpc_authenticate_and_read, url, db, email, secret, None)
             else:
@@ -176,14 +191,13 @@ class OdooConnector(BaseConnector):
                     ok=False,
                     message=(
                         f"Odoo rejected login for '{email}' on database '{db}'. "
-                        "Check the exact technical database name (usually no spaces, e.g. auric_solutions) "
-                        "and use an Odoo API Key (Profile → Account Security → New API Key)."
+                        "Check your email/password (or API Key) and DB name under Advanced options."
                     ),
                 )
             return ConnectionTestResult(
                 ok=True,
                 message=f"Connected to Odoo ({db}) at {url} via {protocol.upper()}.",
-                details={"uid": uid, "protocol": protocol, "normalized_url": url},
+                details={"uid": uid, "protocol": protocol, "normalized_url": url, "db": db},
             )
         except Exception as exc:
             return ConnectionTestResult(ok=False, message=f"Odoo connection failed: {exc}")
@@ -193,7 +207,8 @@ class OdooConnector(BaseConnector):
         config: dict[str, Any],
         since_timestamp: datetime | None = None,
     ) -> SyncBatchResult:
-        url, db, email, secret, protocol = _build_credentials(config)
+        url, db, email, secret, protocol = _build_credentials(config, require_db=False)
+        db = await self._resolve_db(url, db)
         domain: list[Any] = []
         if config.get("project_id"):
             domain.append(["project_id", "=", int(config["project_id"])])
