@@ -24,7 +24,8 @@ scheduler = SyncScheduler(cfg)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    scheduler.start()
+    if cfg.sync_scheduler_enabled:
+        scheduler.start()
     try:
         yield
     finally:
