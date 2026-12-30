@@ -57,6 +57,8 @@ export default function IntegrationsPage() {
   const [statusToggle, setStatusToggle] = useState<ConnectorStatus>('active');
   const [targetProjectId, setTargetProjectId] = useState('');
   const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [pasteText, setPasteText] = useState('');
+  const [pasting, setPasting] = useState(false);
 
   const [testState, setTestState] = useState<{ ok: boolean; message: string } | null>(null);
   const [testing, setTesting] = useState(false);
@@ -161,6 +163,7 @@ export default function IntegrationsPage() {
     setTestState(null);
     setModalError(null);
     setUploadFile(null);
+    setPasteText('');
   }
 
   function normalizeProviderUrl(provider: string, raw: string): string {
@@ -509,6 +512,125 @@ export default function IntegrationsPage() {
     }
 
     return taskPayloads.length;
+  }
+
+  async function handlePasteImport() {
+    if (!pasteText.trim() || !selectedItem || !activeOrg || !user) return;
+    const resolvedProjectId = targetProjectId || projects[0]?.id;
+    if (!resolvedProjectId) {
+      setModalError(
+        lang === 'ar'
+          ? 'اعمل مشروع واحد الأول في صفحة Projects عشان المهام تتحط جواه.'
+          : 'Create at least one project first so pasted tasks have a destination.'
+      );
+      return;
+    }
+
+    setPasting(true);
+    setModalError(null);
+    setTestState(null);
+    try {
+      const lines = pasteText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 1);
+
+      const tasks: Array<{
+        org_id: string;
+        project_id: string;
+        title: string;
+        description: string;
+        status: 'todo' | 'in_progress' | 'review' | 'done' | 'blocked';
+        priority: 'low' | 'medium' | 'high' | 'urgent';
+        assignee_name: string | null;
+        due_date: string | null;
+        source_platform: string;
+        external_id: string | null;
+        created_by: string;
+      }> = [];
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i];
+        // Support Tab-separated rows copied directly from Odoo List View
+        if (line.includes('\t')) {
+          const cols = line.split('\t').map((c) => c.trim()).filter(Boolean);
+          if (!cols.length) continue;
+          // Skip obvious header row
+          if (i === 0 && /^(title|name|task|stage|project|المهمة|العنوان|المرحلة)$/i.test(cols[0])) continue;
+          const title = cols[0].slice(0, 240);
+          const rest = cols.slice(1).join(' | ');
+          const dateMatch = rest.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+          tasks.push({
+            org_id: activeOrg.id,
+            project_id: resolvedProjectId,
+            title,
+            description: rest,
+            status: normalizeCsvStatus(rest),
+            priority: normalizeCsvPriority(rest),
+            assignee_name: null,
+            due_date: dateMatch ? new Date(dateMatch[1]).toISOString() : null,
+            source_platform: selectedItem.provider === 'odoo' ? 'odoo' : selectedItem.provider,
+            external_id: null,
+            created_by: user.id,
+          });
+        } else {
+          // Support plain lines / bullets copied from Kanban, WhatsApp, or notes
+          const cleaned = line.replace(/^[\-\*•\d\.\)\s]+/, '').trim();
+          if (cleaned.length < 3) continue;
+          tasks.push({
+            org_id: activeOrg.id,
+            project_id: resolvedProjectId,
+            title: cleaned.slice(0, 240),
+            description: '',
+            status: normalizeCsvStatus(cleaned),
+            priority: normalizeCsvPriority(cleaned),
+            assignee_name: null,
+            due_date: null,
+            source_platform: selectedItem.provider === 'odoo' ? 'odoo' : selectedItem.provider,
+            external_id: null,
+            created_by: user.id,
+          });
+        }
+      }
+
+      if (tasks.length === 0) {
+        setModalError(lang === 'ar' ? 'مفيش مهام واضحة في النص اللي لصقته.' : 'No valid task lines found.');
+        return;
+      }
+
+      const supabase = getSupabaseClient();
+      const { error: insErr } = await supabase.from('tasks').insert(tasks);
+      if (insErr) {
+        setModalError(friendlyConnectorError(insErr.message));
+        return;
+      }
+
+      if (activeConnector) {
+        await supabase.from('sync_logs').insert({
+          connector_id: activeConnector.id,
+          status: 'success',
+          items_synced: tasks.length,
+        });
+        await supabase
+          .from('connectors')
+          .update({ last_synced_at: new Date().toISOString(), status: 'active', last_error: null })
+          .eq('id', activeConnector.id);
+      }
+
+      setTestState({
+        ok: true,
+        message:
+          lang === 'ar'
+            ? `تم إضافة ${tasks.length} مهمة مباشرة بنجاح بدون API أو Export!`
+            : `Added ${tasks.length} task(s) directly from pasted text.`,
+      });
+      setPasteText('');
+      await loadData();
+    } catch (err) {
+      setModalError(err instanceof Error ? friendlyConnectorError(err.message) : 'Paste import failed.');
+    } finally {
+      setPasting(false);
+    }
   }
 
   async function handleFileUpload() {
@@ -908,7 +1030,43 @@ export default function IntegrationsPage() {
                 </div>
               )}
 
-              {/* Direct CSV / Excel import block (shown on Excel/CSV AND Odoo for zero-IT workflow!) */}
+              {/* Zero-Permission Smart Paste (works even when Odoo Export, API Key & DB name are ALL disabled!) */}
+              <div className="space-y-2 rounded-lg border border-line-strong bg-surface-subtle p-3.5">
+                <p className="text-xs font-medium text-ink">
+                  {lang === 'ar'
+                    ? 'لصق المهام مباشرة (Copy & Paste) — بدون API أو Export أو IT'
+                    : 'Paste Tasks Directly (Copy & Paste) — zero API or export needed'}
+                </p>
+                <p className="text-[11px] text-ink-muted">
+                  {lang === 'ar'
+                    ? 'حدد المهام من شاشة Odoo (أو واتساب / إكسل) واعمل Ctrl+C ← Ctrl+V هنا، وهنحوّلها لمهام تلقائياً جوه Supabase فوراً.'
+                    : 'Copy rows straight from Odoo List/Kanban (Ctrl+C), paste below, and we turn them into tasks automatically.'}
+                </p>
+                <textarea
+                  rows={4}
+                  value={pasteText}
+                  onChange={(e) => setPasteText(e.target.value)}
+                  placeholder={
+                    lang === 'ar'
+                      ? 'مثال:\nمراجعة شاشة الدفع\tIn Progress\t2026-12-31\n- إصلاح زرار تسجيل الدخول'
+                      : 'Paste copied table rows or one task per line...'
+                  }
+                  className="pm-input text-xs"
+                />
+                {pasteText.trim() && (
+                  <button
+                    type="button"
+                    disabled={pasting}
+                    onClick={handlePasteImport}
+                    className="pm-btn-primary h-8 px-3 text-xs"
+                  >
+                    {pasting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>{lang === 'ar' ? 'إضافة المهام الآن' : 'Add Pasted Tasks'}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Direct CSV / Excel import block (optional when CSV export is enabled) */}
               {(selectedItem.supportsFileUpload || selectedItem.id === 'odoo') && (
                 <div className="space-y-2 rounded-lg border border-dashed border-line-strong bg-surface-subtle p-3.5">
                   <p className="text-xs font-medium text-ink">
